@@ -86,11 +86,32 @@ class BaseModel:
 
 
     def load(self, model_url, **kwargs):
-        if model_url:
-            logging.info("load model url: ",model_url)
+        if not model_url:
+            LOGGER.warning("load: empty model_url, keeping the in-memory model")
+            return
+        if isinstance(self.model, PeftModel):
+            # unwrap so adapters do not stack when load() follows train()
+            self.model = self.model.get_base_model()
+        adapter_config = os.path.join(model_url, "adapter_config.json")
+        if os.path.isfile(adapter_config):
+            self.model = PeftModel.from_pretrained(self.model, model_url)
+        else:
+            self.model = AutoModelForCausalLM.from_pretrained(
+                model_url,
+                token=self.auth_token,
+                device_map=self.config["device"],
+                trust_remote_code=self.config["trust_remote"])
+        self.model.eval()
+        LOGGER.info(f"loaded model from {model_url}")
 
     def save(self, model_path = None):
-        pass
+        if not model_path:
+            return None
+        os.makedirs(model_path, exist_ok=True)
+        self.model.save_pretrained(model_path)
+        self.tokenizer.save_pretrained(model_path)
+        LOGGER.info(f"saved model checkpoint to {model_path}")
+        return model_path
 
 
     def preprocess(self, prompt=None, plan=None, MAX_LENGTH=None, tokenizer=None):
